@@ -1,10 +1,6 @@
-import mongoose, {
-  Schema,
-  Document,
-} from "mongoose";
+import mongoose, { Schema, Document } from "mongoose";
 
-export interface IInternshipApplication
-  extends Document {
+export interface IInternshipApplication extends Document {
   applicationId: string;
 
   student: {
@@ -36,119 +32,88 @@ export interface IInternshipApplication
   physicalReceived: boolean;
   physicalReceivedAt?: Date;
 
+  reviewedAt?: Date;
+  rejectionReason?: string;
   approvedAt?: Date;
 
   internId?: string;
 
+  internshipStartedAt?: Date;
   completedAt?: Date;
 
   certificateEligible: boolean;
-
   certificatePaymentStatus: string;
-
   certificateId?: string;
+  certificateGeneratedAt?: Date;
+  certificateDelivered: boolean;
+  certificateDeliveredAt?: Date;
 
   createdAt: Date;
   updatedAt: Date;
 }
 
-const InternshipApplicationSchema =
-  new Schema<IInternshipApplication>(
-    {
-      applicationId: {
-        type: String,
-        required: true,
-        unique: true,
-        index: true,
-      },
-
-      student: {
-        name: {
-          type: String,
-          required: true,
-          trim: true,
-        },
-
-        email: {
-          type: String,
-          required: true,
-          trim: true,
-          lowercase: true,
-        },
-
-        phone: {
-          type: String,
-          required: true,
-          trim: true,
-        },
-
-        dob: String,
-        address: String,
-        city: String,
-        state: String,
-        pincode: String,
-      },
-
-      education: {
-        institution: String,
-        course: String,
-        qualification: String,
-      },
-
-      internship: {
-        area: {
-          type: String,
-          required: true,
-        },
-
-        duration: {
-          type: String,
-          required: true,
-        },
-
-        startDate: String,
-        endDate: String,
-      },
-
-      status: {
-        type: String,
-        default: "SUBMITTED",
-        index: true,
-      },
-
-      physicalReceived: {
-        type: Boolean,
-        default: false,
-      },
-
-      physicalReceivedAt: Date,
-
-      approvedAt: Date,
-
-      internId: String,
-
-      completedAt: Date,
-
-      certificateEligible: {
-        type: Boolean,
-        default: false,
-      },
-
-      certificatePaymentStatus: {
-        type: String,
-        default: "PENDING",
-      },
-
-      certificateId: String,
+const InternshipApplicationSchema = new Schema<IInternshipApplication>(
+  {
+    applicationId: {
+      type: String,
+      required: true,
+      unique: true,
+      index: true,
     },
 
-    {
-      timestamps: true,
-    }
-  );
+    student: {
+      name: { type: String, required: true, trim: true },
+      email: { type: String, required: true, trim: true, lowercase: true },
+      phone: { type: String, required: true, trim: true },
+      dob: String,
+      address: String,
+      city: String,
+      state: String,
+      pincode: String,
+    },
 
-export default
-  mongoose.models.InternshipApplication ||
+    education: {
+      institution: String,
+      course: String,
+      qualification: String,
+    },
+
+    internship: {
+      area: { type: String, required: true },
+      duration: { type: String, required: true },
+      startDate: String,
+      endDate: String,
+    },
+
+    status: {
+      type: String,
+      default: "SUBMITTED",
+      index: true,
+    },
+
+    physicalReceived: { type: Boolean, default: false },
+    physicalReceivedAt: Date,
+
+    reviewedAt: Date,
+    rejectionReason: { type: String, default: "" },
+    approvedAt: Date,
+
+    internId: String,
+
+    internshipStartedAt: Date,
+    completedAt: Date,
+
+    certificateEligible: { type: Boolean, default: false },
+    certificatePaymentStatus: { type: String, default: "PENDING" },
+    certificateId: String,
+    certificateGeneratedAt: Date,
+    certificateDelivered: { type: Boolean, default: false },
+    certificateDeliveredAt: Date,
+  },
+  { timestamps: true }
+);
+
+export default mongoose.models.InternshipApplication ||
   mongoose.model<IInternshipApplication>(
     "InternshipApplication",
     InternshipApplicationSchema
