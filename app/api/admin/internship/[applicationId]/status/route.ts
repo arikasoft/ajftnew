@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
 import connectDB from "@/lib/mongodb";
@@ -10,142 +9,128 @@ export const dynamic = "force-dynamic";
 function authorized(req: NextRequest): boolean {
   const expected = process.env.AJFT_INTERNSHIP_API_SECRET || "";
   const supplied = req.headers.get("x-ajft-api-secret") || "";
-
   if (!expected || !supplied) return false;
 
-  const expectedBuffer = Buffer.from(expected);
-  const suppliedBuffer = Buffer.from(supplied);
-
-  return (
-    expectedBuffer.length === suppliedBuffer.length &&
-    crypto.timingSafeEqual(expectedBuffer, suppliedBuffer)
-  );
+  const a = Buffer.from(expected);
+  const b = Buffer.from(supplied);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-function response(
-  success: boolean,
-  message: string,
-  statusCode: number,
-  data?: unknown
-) {
+function json(success: boolean, message: string, status: number, data?: unknown) {
   return NextResponse.json(
-    {
-      success,
-      message,
-      ...(data !== undefined ? { data } : {}),
-    },
-    { status: statusCode }
+    { success, message, ...(data !== undefined ? { data } : {}) },
+    { status }
   );
 }
+
+type ProgressAction =
+  | "PHYSICAL_RECEIVED"
+  | "INTERNSHIP_ACTIVE"
+  | "COMPLETED"
+  | "CERTIFICATE_GENERATED"
+  | "CERTIFICATE_DELIVERED";
 
 export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ applicationId: string }> }
 ) {
-  // 1. Authentication
-  if (!authorized(req)) {
-    return response(false, "Unauthorized", 401);
-  }
+  if (!authorized(req)) return json(false, "Unauthorized", 401);
 
   try {
-    // 2. Get Application ID
     const { applicationId } = await context.params;
-    const cleanApplicationId = applicationId?.trim();
+    const cleanId = applicationId?.trim();
+    if (!cleanId) return json(false, "Application ID is required", 400);
 
-    if (!cleanApplicationId) {
-      return response(false, "Application ID is required", 400);
-    }
-
-    // 3. Read request body
     let body: Record<string, unknown>;
-
     try {
       body = await req.json();
     } catch {
-      return response(false, "Invalid JSON request body", 400);
+      return json(false, "Invalid JSON request body", 400);
     }
 
-    // 4. Normalize status
-    const status = String(body.status || "")
-      .trim()
-      .toUpperCase();
-
-    const rejectionReason = String(
-      body.rejectionReason || ""
-    ).trim();
-
-    if (!["APPROVED", "REJECTED"].includes(status)) {
-      return response(
-        false,
-        "Status must be APPROVED or REJECTED",
-        400
-      );
+    const action = String(body.action || "").trim().toUpperCase() as ProgressAction;
+    const allowed: ProgressAction[] = [
+      "PHYSICAL_RECEIVED",
+      "INTERNSHIP_ACTIVE",
+      "COMPLETED",
+      "CERTIFICATE_GENERATED",
+      "CERTIFICATE_DELIVERED",
+    ];
+    if (!allowed.includes(action)) {
+      return json(false, "Invalid internship progress action", 400);
     }
 
-    if (status === "REJECTED" && !rejectionReason) {
-      return response(
-        false,
-        "Rejection reason is required",
-        400
-      );
+    const startDate = String(body.startDate || "").trim();
+    if (action === "INTERNSHIP_ACTIVE") {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+        return json(false, "A valid internship start date (YYYY-MM-DD) is required", 400);
+      }
+      const parsed = new Date(`${startDate}T00:00:00.000Z`);
+      if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== startDate) {
+        return json(false, "Invalid internship start date", 400);
+      }
     }
 
-    // 5. Connect MongoDB
     await connectDB();
+
+    const application = await InternshipApplication.findOne({ applicationId: cleanId });
+    if (!application) return json(false, "Application not found", 404);
+
+    if (application.status === "REJECTED") {
+      return json(false, "Rejected applications cannot move through internship stages", 409);
+    }
 
     const now = new Date();
 
-    // 6. Prepare MongoDB update
-    const update: Record<string, unknown> = {
-      status,
-      reviewedAt: now,
-      rejectionReason:
-        status === "REJECTED" ? rejectionReason : "",
-    };
-
-    if (status === "APPROVED") {
-      update.approvedAt = now;
-    } else {
-      update.approvedAt = null;
-    }
-
-    // 7. Update application using unique Application ID
-    const application =
-      await InternshipApplication.findOneAndUpdate(
-        { applicationId: cleanApplicationId },
-        { $set: update },
-        {
-          new: true,
-          runValidators: true,
+    switch (action) {
+      case "PHYSICAL_RECEIVED":
+        if (!application.physicalReceived) {
+          application.physicalReceived = true;
+          application.physicalReceivedAt = now;
         }
-      ).lean();
+        break;
 
-    if (!application) {
-      return response(
-        false,
-        "Application not found",
-        404
-      );
+      case "INTERNSHIP_ACTIVE":
+        if (!application.approvedAt && application.status !== "APPROVED") {
+          return json(false, "Approve the application before starting the internship", 409);
+        }
+        application.internship.startDate = startDate;
+        application.internshipStartedAt = now;
+        application.status = "INTERNSHIP_ACTIVE";
+        break;
+
+      case "COMPLETED":
+        if (application.status !== "INTERNSHIP_ACTIVE") {
+          return json(false, "Start the internship before marking it completed", 409);
+        }
+        application.completedAt = now;
+        application.status = "COMPLETED";
+        break;
+
+      case "CERTIFICATE_GENERATED":
+        if (!application.completedAt && application.status !== "COMPLETED") {
+          return json(false, "Mark the internship completed before generating the certificate", 409);
+        }
+        application.certificateEligible = true;
+        application.certificateGeneratedAt = now;
+        application.status = "CERTIFICATE_GENERATED";
+        break;
+
+      case "CERTIFICATE_DELIVERED":
+        if (!application.certificateGeneratedAt && application.status !== "CERTIFICATE_GENERATED") {
+          return json(false, "Mark the certificate generated before marking it delivered", 409);
+        }
+        application.certificateDelivered = true;
+        application.certificateDeliveredAt = now;
+        application.status = "CERTIFICATE_DELIVERED";
+        break;
     }
 
-    // 8. Successful response
-    return response(
-      true,
-      `Application ${status} successfully`,
-      200,
-      application
-    );
+    await application.save();
 
+    return json(true, `Internship stage ${action} updated successfully`, 200, application.toObject());
   } catch (error) {
-    console.error(
-      "AJFT Internship Status Update Error:",
-      error
-    );
-
-    return response(
-      false,
-      "Unable to update application. Please check server logs.",
-      500
-    );
+    console.error("AJFT Internship Progress Update Error:", error);
+    return json(false, "Unable to update internship progress. Check server logs.", 500);
   }
 }
