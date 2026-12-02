@@ -15,10 +15,7 @@ function authorized(req: NextRequest): boolean {
   const a = Buffer.from(expected);
   const b = Buffer.from(supplied);
 
-  return (
-    a.length === b.length &&
-    crypto.timingSafeEqual(a, b)
-  );
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 export async function PATCH(
@@ -35,7 +32,7 @@ export async function PATCH(
   try {
     const { applicationId } = await context.params;
 
-    if (!applicationId || !applicationId.trim()) {
+    if (!applicationId?.trim()) {
       return NextResponse.json(
         { success: false, message: "Application ID is required" },
         { status: 400 }
@@ -44,22 +41,26 @@ export async function PATCH(
 
     const body = await req.json();
 
-    const status = String(body.status || "").trim().toLowerCase();
+    // Always store uppercase status in MongoDB
+    const status = String(body.status || "")
+      .trim()
+      .toUpperCase();
+
     const rejectionReason = String(
       body.rejectionReason || ""
     ).trim();
 
-    if (!["approved", "rejected"].includes(status)) {
+    if (!["APPROVED", "REJECTED"].includes(status)) {
       return NextResponse.json(
         {
           success: false,
-          message: "Status must be approved or rejected"
+          message: "Status must be APPROVED or REJECTED"
         },
         { status: 400 }
       );
     }
 
-    if (status === "rejected" && !rejectionReason) {
+    if (status === "REJECTED" && !rejectionReason) {
       return NextResponse.json(
         {
           success: false,
@@ -71,21 +72,25 @@ export async function PATCH(
 
     await connectDB();
 
-    const update: Record<string, unknown> = {
+    const now = new Date();
+
+    const update = {
       status,
-      reviewedAt: new Date(),
+      reviewedAt: now,
       rejectionReason:
-        status === "rejected" ? rejectionReason : ""
+        status === "REJECTED" ? rejectionReason : "",
+      approvedAt: status === "APPROVED" ? now : null
     };
 
-    const application = await InternshipApplication.findOneAndUpdate(
-      { applicationId: applicationId.trim() },
-      { $set: update },
-      {
-        new: true,
-        runValidators: true
-      }
-    ).lean();
+    const application =
+      await InternshipApplication.findOneAndUpdate(
+        { applicationId: applicationId.trim() },
+        { $set: update },
+        {
+          new: true,
+          runValidators: true
+        }
+      ).lean();
 
     if (!application) {
       return NextResponse.json(
