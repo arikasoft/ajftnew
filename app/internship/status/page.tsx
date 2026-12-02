@@ -1,21 +1,11 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
-  Clock3,
-  FileCheck2,
-  FileText,
-  GraduationCap,
-  HeartHandshake,
-  Loader2,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  XCircle,
+  ArrowLeft, ArrowRight, CheckCircle2, Clock3, FileCheck2, FileText,
+  GraduationCap, HeartHandshake, Loader2, Search, ShieldCheck, Sparkles, XCircle,
 } from "lucide-react";
 
 type Application = {
@@ -26,645 +16,285 @@ type Application = {
   startDate?: string;
   endDate?: string;
   status: string;
-  physicalReceived: boolean;
+  physicalReceived?: boolean;
+  physicalReceivedAt?: string;
   approvedAt?: string;
   internId?: string;
   completedAt?: string;
-  certificateEligible: boolean;
-  certificatePaymentStatus: string;
+  certificateEligible?: boolean;
+  certificatePaymentStatus?: string;
   certificateId?: string;
+  certificateDelivered?: boolean;
+  certificateDeliveredAt?: string;
 };
 
-const steps = [
-  {
-    key: "SUBMITTED",
-    title: "Application Submitted",
-    text: "Your online application has been received.",
-  },
-  {
-    key: "PHYSICAL_RECEIVED",
-    title: "Physical Application",
-    text: "Printed application received at AJFT office.",
-  },
-  {
-    key: "APPROVED",
-    title: "Application Approved",
-    text: "Your internship application has been approved.",
-  },
-  {
-    key: "INTERNSHIP_ACTIVE",
-    title: "Internship Active",
-    text: "Your internship programme is currently active.",
-  },
-  {
-    key: "COMPLETED",
-    title: "Internship Completed",
-    text: "Your internship requirements have been completed.",
-  },
-  {
-    key: "CERTIFICATE_GENERATED",
-    title: "Certificate Generated",
-    text: "Your certificate is ready.",
-  },
-];
+type JourneyStep = {
+  key: string;
+  title: string;
+  description: string;
+  complete: boolean;
+};
 
-function statusIndex(status: string) {
-  const order = [
-    "SUBMITTED",
-    "PDF_GENERATED",
-    "EMAIL_SENT",
-    "PHYSICAL_PENDING",
-    "PHYSICAL_RECEIVED",
-    "APPROVED",
-    "ID_CARD_GENERATED",
-    "INTERNSHIP_ACTIVE",
-    "COMPLETED",
-    "CERTIFICATE_PENDING_PAYMENT",
-    "PAYMENT_RECEIVED",
-    "CERTIFICATE_GENERATED",
-  ];
+const LATER_STATUSES = new Set([
+  "PHYSICAL_RECEIVED", "APPROVED", "INTERNSHIP_ACTIVE", "COMPLETED",
+  "CERTIFICATE_PENDING_PAYMENT", "PAYMENT_RECEIVED", "CERTIFICATE_GENERATED",
+  "CERTIFICATE_DELIVERED", "CERTIFICATE_PRINTED_DELIVERED",
+]);
 
-  const index = order.indexOf(status);
-
-  return index === -1 ? 0 : index;
+function normalizeStatus(status?: string) {
+  return String(status || "SUBMITTED").trim().toUpperCase();
 }
 
-function isStepComplete(
-  step: string,
-  status: string
-) {
-  const current = statusIndex(status);
+function getJourneySteps(application: Application): JourneyStep[] {
+  const status = normalizeStatus(application.status);
+  const physicalReceived = application.physicalReceived === true ||
+    Boolean(application.physicalReceivedAt) || LATER_STATUSES.has(status);
+  const approved = Boolean(application.approvedAt) || [
+    "APPROVED", "INTERNSHIP_ACTIVE", "COMPLETED", "CERTIFICATE_PENDING_PAYMENT",
+    "PAYMENT_RECEIVED", "CERTIFICATE_GENERATED", "CERTIFICATE_DELIVERED",
+    "CERTIFICATE_PRINTED_DELIVERED",
+  ].includes(status);
+  const active = [
+    "INTERNSHIP_ACTIVE", "COMPLETED", "CERTIFICATE_PENDING_PAYMENT",
+    "PAYMENT_RECEIVED", "CERTIFICATE_GENERATED", "CERTIFICATE_DELIVERED",
+    "CERTIFICATE_PRINTED_DELIVERED",
+  ].includes(status);
+  const completed = Boolean(application.completedAt) || [
+    "COMPLETED", "CERTIFICATE_PENDING_PAYMENT", "PAYMENT_RECEIVED",
+    "CERTIFICATE_GENERATED", "CERTIFICATE_DELIVERED",
+    "CERTIFICATE_PRINTED_DELIVERED",
+  ].includes(status);
+  const certificateGenerated = Boolean(application.certificateId) || [
+    "CERTIFICATE_GENERATED", "CERTIFICATE_DELIVERED",
+    "CERTIFICATE_PRINTED_DELIVERED",
+  ].includes(status);
+  const certificateDelivered = application.certificateDelivered === true ||
+    Boolean(application.certificateDeliveredAt) ||
+    ["CERTIFICATE_DELIVERED", "CERTIFICATE_PRINTED_DELIVERED"].includes(status);
 
-  const stepMap: Record<string, number> = {
-    SUBMITTED: 0,
-    PHYSICAL_RECEIVED: 4,
-    APPROVED: 5,
-    INTERNSHIP_ACTIVE: 7,
-    COMPLETED: 8,
-    CERTIFICATE_GENERATED: 11,
-  };
+  return [
+    { key: "SUBMITTED", title: "Application Submitted", description: "Online application received by AJFT.", complete: true },
+    { key: "PHYSICAL_RECEIVED", title: "Physical Application", description: "Printed application received at AJFT office.", complete: physicalReceived },
+    { key: "APPROVED", title: "Application Approved", description: "AJFT has approved the internship application.", complete: approved },
+    { key: "INTERNSHIP_ACTIVE", title: "Internship Active", description: "Internship programme has started.", complete: active },
+    { key: "COMPLETED", title: "Internship Completed", description: "Internship requirements have been completed.", complete: completed },
+    { key: "CERTIFICATE_GENERATED", title: "Certificate Generated", description: "Internship certificate has been generated.", complete: certificateGenerated },
+    { key: "CERTIFICATE_DELIVERED", title: "Certificate Printed & Delivered", description: "Printed certificate has been handed over or dispatched.", complete: certificateDelivered },
+  ];
+}
 
-  return current >= (stepMap[step] ?? 0);
+function Info({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
+  return (
+    <div className="rounded-xl bg-[#F7F5FF] p-4">
+      <div className="flex items-center gap-2 text-[#7C3AED]">
+        {icon}
+        <span className="text-[9px] font-black uppercase tracking-wider">{label}</span>
+      </div>
+      <p className="mt-2 break-words text-xs font-bold text-[#172033]">{value}</p>
+    </div>
+  );
+}
+
+function Legend({ color, label }: { color: string; label: string }) {
+  return <span className="inline-flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${color}`} />{label}</span>;
 }
 
 export default function InternshipStatusPage() {
-  const [applicationId, setApplicationId] =
-    useState("");
+  const [applicationId, setApplicationId] = useState("");
+  const [application, setApplication] = useState<Application | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-  const [application, setApplication] =
-    useState<Application | null>(null);
-
-  const [loading, setLoading] =
-    useState(false);
-
-  const [error, setError] =
-    useState("");
-
-  async function handleSearch(
-    event: FormEvent
-  ) {
+  async function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     setError("");
     setApplication(null);
-
-    if (!applicationId.trim()) {
-      setError(
-        "Please enter your Application ID."
-      );
+    const cleanId = applicationId.trim().toUpperCase();
+    if (!cleanId) {
+      setError("Please enter your Application ID.");
       return;
     }
 
     try {
       setLoading(true);
-
-      const response =
-        await fetch(
-          `/api/internship/status?applicationId=${encodeURIComponent(
-            applicationId
-          )}`
-        );
-
-      const data =
-        await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(
-          data.message ||
-            "Application not found."
-        );
+      const response = await fetch(
+        `/api/internship/status?applicationId=${encodeURIComponent(cleanId)}`,
+        { method: "GET", headers: { Accept: "application/json" }, cache: "no-store" }
+      );
+      const data = await response.json();
+      if (!response.ok || !data.success || !data.application) {
+        throw new Error(data.message || "Application not found.");
       }
-
-      setApplication(
-        data.application
-      );
-
+      setApplication(data.application as Application);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to find application."
-      );
+      setError(err instanceof Error ? err.message : "Unable to find application. Please try again.");
     } finally {
       setLoading(false);
     }
   }
 
+  const steps = useMemo(() => application ? getJourneySteps(application) : [], [application]);
+  const completedCount = steps.filter((step) => step.complete).length;
+  const progress = steps.length ? Math.round((completedCount / steps.length) * 100) : 0;
+  const firstIncomplete = steps.findIndex((step) => !step.complete);
+
   return (
     <main className="min-h-screen bg-[#F7F5FF]">
-
-      {/* HERO */}
-
       <section className="relative overflow-hidden bg-[#21164F]">
-
-        <div className="absolute -left-32 -top-32 h-80 w-80 rounded-full bg-[#8B5CF6]/20 blur-3xl" />
-
-        <div className="absolute -right-32 top-10 h-80 w-80 rounded-full bg-[#14B8A6]/15 blur-3xl" />
-
-        <div className="relative mx-auto max-w-5xl px-6 py-16 sm:px-10">
-
-          <Link
-            href="/internship"
-            className="inline-flex items-center gap-2 text-[10px] font-bold text-white/50 hover:text-white"
-          >
-            <ArrowLeft size={13} />
-            Back to Internship
+        <div className="pointer-events-none absolute -left-32 -top-32 h-80 w-80 rounded-full bg-[#8B5CF6]/20 blur-3xl" />
+        <div className="pointer-events-none absolute -right-32 top-10 h-80 w-80 rounded-full bg-[#14B8A6]/15 blur-3xl" />
+        <div className="relative mx-auto w-full max-w-[1500px] px-5 py-10 sm:px-8 lg:px-12 lg:py-12">
+          <Link href="/internship" className="inline-flex items-center gap-2 rounded-lg text-xs font-bold text-white/65 outline-none transition hover:text-white focus-visible:ring-2 focus-visible:ring-[#FBBF24]">
+            <ArrowLeft size={14} /> Back to Internship
           </Link>
 
-          <div className="mt-8 text-center">
-
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FBBF24] text-[#21164F]">
-              <Search size={25} />
+          <div className="mx-auto mt-5 max-w-4xl text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FBBF24] text-[#21164F] shadow-lg">
+              <Search size={22} />
             </div>
-
-            <p className="mt-6 text-[9px] font-black uppercase tracking-[0.25em] text-[#5EEAD4]">
-              AJFT Internship Portal
+            <p className="mt-4 text-[10px] font-black uppercase tracking-[0.28em] text-[#5EEAD4]">Anand Jivan Foundation Trust</p>
+            <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-5xl">Track Your Application</h1>
+            <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-white/60">
+              Enter your unique Application ID to view all seven stages of your internship journey.
             </p>
-
-            <h1 className="mt-3 text-4xl font-black text-white sm:text-5xl">
-              Track Your Application
-            </h1>
-
-            <p className="mx-auto mt-4 max-w-xl text-sm leading-6 text-white/55">
-              Enter your unique Application ID to view your
-              internship application progress.
-            </p>
-
           </div>
 
-          <form
-            onSubmit={handleSearch}
-            className="
-              mx-auto
-              mt-9
-              flex
-              max-w-2xl
-              flex-col
-              gap-2
-              rounded-2xl
-              border
-              border-white/10
-              bg-white/10
-              p-2
-              backdrop-blur-xl
-              sm:flex-row
-            "
-          >
-
+          <form onSubmit={handleSearch} className="mx-auto mt-7 flex w-full max-w-3xl flex-col gap-2 rounded-2xl border border-white/10 bg-white/10 p-2 backdrop-blur-xl sm:flex-row">
+            <label htmlFor="applicationId" className="sr-only">Application ID</label>
             <input
+              id="applicationId"
+              name="applicationId"
               value={applicationId}
-              onChange={(e) =>
-                setApplicationId(
-                  e.target.value
-                )
-              }
-              placeholder="AJFT-INT-2026-000001"
-              className="
-                h-12
-                min-w-0
-                flex-1
-                rounded-xl
-                bg-white
-                px-4
-                text-xs
-                font-bold
-                text-[#172033]
-                outline-none
-                placeholder:text-slate-300
-              "
+              onChange={(event) => setApplicationId(event.target.value)}
+              placeholder="AJFT-INT-2026-00001"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-12 min-w-0 flex-1 rounded-xl bg-white px-4 text-sm font-bold text-[#172033] outline-none placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-[#FBBF24]"
             />
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="
-                flex
-                h-12
-                items-center
-                justify-center
-                gap-2
-                rounded-xl
-                bg-[#FBBF24]
-                px-6
-                text-xs
-                font-black
-                text-[#21164F]
-                transition
-                hover:bg-[#FCD34D]
-                disabled:opacity-60
-              "
-            >
-
-              {loading ? (
-                <Loader2
-                  size={15}
-                  className="animate-spin"
-                />
-              ) : (
-                <Search size={15} />
-              )}
-
-              Check Status
-
+            <button type="submit" disabled={loading} className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#FBBF24] px-7 text-sm font-black text-[#21164F] transition hover:bg-[#FCD34D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-60">
+              {loading ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
+              {loading ? "Checking..." : "Check Status"}
             </button>
-
           </form>
 
-          {error && (
-            <div className="mx-auto mt-4 flex max-w-2xl items-center gap-2 rounded-xl bg-red-500/10 px-4 py-3 text-xs text-red-200">
-
-              <XCircle size={15} />
-
-              {error}
-
-            </div>
-          )}
-
+          {error && <div role="alert" className="mx-auto mt-4 flex max-w-3xl items-center gap-2 rounded-xl border border-red-300/20 bg-red-500/10 px-4 py-3 text-sm text-red-100"><XCircle size={16} />{error}</div>}
         </div>
-
-        <div className="absolute bottom-[-1px] left-0 w-full">
-
-          <svg
-            viewBox="0 0 1440 90"
-            className="block h-[50px] w-full"
-            preserveAspectRatio="none"
-          >
-            <path
-              d="M0 55 C200 5 400 85 620 42 C850 0 1020 85 1210 40 C1320 15 1380 35 1440 15 V90 H0 Z"
-              fill="#F7F5FF"
-            />
-          </svg>
-
-        </div>
-
       </section>
 
-      {/* RESULT */}
-
       {application && (
-        <section className="mx-auto max-w-5xl px-6 py-12 sm:px-10">
-
-          {/* SUMMARY */}
-
-          <div className="rounded-[2rem] border border-[#E8E2FF] bg-white p-7 shadow-sm sm:p-9">
-
+        <section className="mx-auto w-full max-w-[1600px] px-5 py-8 sm:px-8 lg:px-12 lg:py-10">
+          <div className="rounded-3xl border border-[#E8E2FF] bg-white p-6 shadow-sm sm:p-8">
             <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-start">
-
               <div>
-
-                <p className="text-[9px] font-black uppercase tracking-[0.22em] text-[#7C3AED]">
-                  Application Found
-                </p>
-
-                <h2 className="mt-2 text-2xl font-black text-[#172033]">
-                  {application.name}
-                </h2>
-
-                <p className="mt-1 font-mono text-[10px] font-bold text-[#7C3AED]">
-                  {application.applicationId}
-                </p>
-
+                <p className="text-[10px] font-black uppercase tracking-[0.22em] text-[#7C3AED]">Application Found</p>
+                <h2 className="mt-2 text-2xl font-black text-[#172033] sm:text-3xl">{application.name}</h2>
+                <p className="mt-1 font-mono text-xs font-bold text-[#7C3AED]">{application.applicationId}</p>
               </div>
-
-              <span className="w-fit rounded-full bg-[#EDE9FE] px-4 py-2 text-[9px] font-black text-[#6D28D9]">
-                {application.status.replaceAll(
-                  "_",
-                  " "
-                )}
-              </span>
-
+              <span className="w-fit rounded-full bg-[#EDE9FE] px-4 py-2 text-[10px] font-black text-[#6D28D9]">{normalizeStatus(application.status).replaceAll("_", " ")}</span>
             </div>
-
-            <div className="mt-7 grid gap-3 sm:grid-cols-3">
-
-              <Info
-                icon={<GraduationCap size={15} />}
-                label="Internship Area"
-                value={application.area}
-              />
-
-              <Info
-                icon={<Clock3 size={15} />}
-                label="Duration"
-                value={application.duration}
-              />
-
-              <Info
-                icon={<FileText size={15} />}
-                label="Start Date"
-                value={
-                  application.startDate ||
-                  "To be confirmed"
-                }
-              />
-
+            <div className="mt-6 grid gap-3 sm:grid-cols-3">
+              <Info icon={<GraduationCap size={16} />} label="Internship Area" value={application.area || "Not specified"} />
+              <Info icon={<Clock3 size={16} />} label="Duration" value={application.duration || "Not specified"} />
+              <Info icon={<FileText size={16} />} label="Start Date" value={application.startDate || "To be confirmed"} />
             </div>
-
           </div>
 
-          {/* TIMELINE */}
-
-          <div className="mt-7 rounded-[2rem] border border-[#E8E2FF] bg-white p-7 shadow-sm sm:p-9">
-
-            <div className="flex items-center gap-3">
-
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EDE9FE] text-[#7C3AED]">
-                <Sparkles size={18} />
+          <div className="mt-6 rounded-3xl border border-[#E8E2FF] bg-white p-5 shadow-sm sm:p-7 lg:p-9">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#EDE9FE] text-[#7C3AED]"><Sparkles size={19} /></div>
+                <div>
+                  <p className="text-[9px] font-black uppercase tracking-[0.2em] text-[#7C3AED]">Seven Stage Process</p>
+                  <h2 className="text-xl font-black text-[#172033] sm:text-2xl">Internship Journey</h2>
+                </div>
               </div>
-
-              <div>
-
-                <p className="text-[8px] font-black uppercase tracking-[0.2em] text-[#7C3AED]">
-                  Progress
-                </p>
-
-                <h2 className="text-xl font-black text-[#172033]">
-                  Application Journey
-                </h2>
-
-              </div>
-
+              <p className="text-xs font-bold text-slate-500" aria-live="polite">{completedCount} of 7 stages completed · {progress}%</p>
             </div>
 
-            <div className="mt-8 space-y-0">
+            <div className="mt-8 h-2 overflow-hidden rounded-full bg-[#EEEAF8]" role="progressbar" aria-label="Internship progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+              <div className="h-full rounded-full bg-gradient-to-r from-[#14B8A6] to-[#7C3AED] transition-all duration-500" style={{ width: `${progress}%` }} />
+            </div>
 
-              {steps.map(
-                (step, index) => {
-
-                  const complete =
-                    isStepComplete(
-                      step.key,
-                      application.status
-                    );
-
-                  const isLast =
-                    index ===
-                    steps.length - 1;
-
-                  return (
-                    <div
-                      key={step.key}
-                      className="flex gap-4"
-                    >
-
-                      <div className="flex flex-col items-center">
-
-                        <div
-                          className={`
-                            flex
-                            h-9
-                            w-9
-                            shrink-0
-                            items-center
-                            justify-center
-                            rounded-full
-                            ${
-                              complete
-                                ? "bg-[#14B8A6] text-white"
-                                : "bg-[#F1EEFA] text-slate-400"
-                            }
-                          `}
-                        >
-                          {complete ? (
-                            <CheckCircle2
-                              size={16}
-                            />
-                          ) : (
-                            <span className="text-[9px] font-black">
-                              {String(
-                                index + 1
-                              ).padStart(
-                                2,
-                                "0"
-                              )}
-                            </span>
-                          )}
-                        </div>
-
-                        {!isLast && (
-                          <div
-                            className={`
-                              my-1
-                              h-12
-                              w-px
-                              ${
-                                complete
-                                  ? "bg-[#14B8A6]/40"
-                                  : "bg-slate-200"
-                              }
-                            `}
-                          />
-                        )}
-
-                      </div>
-
-                      <div className="pb-7">
-
-                        <h3
-                          className={`
-                            text-sm
-                            font-black
-                            ${
-                              complete
-                                ? "text-[#172033]"
-                                : "text-slate-400"
-                            }
-                          `}
-                        >
-                          {step.title}
-                        </h3>
-
-                        <p className="mt-1 text-[10px] leading-5 text-slate-500">
-                          {step.text}
-                        </p>
-
-                      </div>
-
+            <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7 lg:gap-2">
+              {steps.map((step, index) => {
+                const complete = step.complete;
+                const current = !complete && firstIncomplete === index;
+                return (
+                  <div key={step.key} aria-current={current ? "step" : undefined} className="relative flex min-h-[145px] flex-row items-center gap-4 rounded-2xl border border-slate-100 bg-[#FBFAFF] p-4 text-left lg:min-h-[190px] lg:flex-col lg:justify-start lg:gap-3 lg:px-2 lg:py-5 lg:text-center">
+                    <div className={[
+                      "relative z-10 flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 text-sm font-black shadow-sm lg:h-14 lg:w-14",
+                      complete ? "border-[#0F9F8C] bg-[#14B8A6] text-white" : current ? "border-[#F59E0B] bg-[#FFF7DD] text-[#A16207]" : "border-slate-200 bg-white text-slate-400",
+                    ].join(" ")}>
+                      {complete ? <CheckCircle2 size={23} /> : <span>{index + 1}</span>}
                     </div>
-                  );
-                }
-              )}
-
+                    <div className="min-w-0 lg:flex-1">
+                      <p className={[
+                        "text-sm font-black leading-5 lg:min-h-[42px] lg:text-xs",
+                        complete ? "text-[#172033]" : current ? "text-[#A16207]" : "text-slate-400",
+                      ].join(" ")}>{step.title}</p>
+                      <p className="mt-1 text-xs leading-5 text-slate-500 lg:text-[10px] lg:leading-4">{step.description}</p>
+                      <span className={[
+                        "mt-3 inline-flex rounded-full px-2.5 py-1 text-[9px] font-black uppercase tracking-wide",
+                        complete ? "bg-[#DDF8F1] text-[#087F6D]" : current ? "bg-[#FFF1C2] text-[#925B00]" : "bg-slate-100 text-slate-400",
+                      ].join(" ")}>{complete ? "Completed" : current ? "In Progress" : "Pending"}</span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 border-t border-slate-100 pt-5 text-[10px] font-bold text-slate-500">
+              <Legend color="bg-[#14B8A6]" label="Completed" />
+              <Legend color="bg-[#FBBF24]" label="Current Stage" />
+              <Legend color="bg-slate-300" label="Pending" />
+            </div>
           </div>
-
-          {/* CERTIFICATE */}
 
           {application.certificateEligible && (
-            <div className="mt-7 rounded-[2rem] border border-[#D8F3EC] bg-[#EEFDF9] p-7 sm:p-9">
-
+            <div className="mt-6 rounded-3xl border border-[#D8F3EC] bg-[#EEFDF9] p-6 sm:p-8">
               <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-
                 <div className="flex items-start gap-4">
-
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#14B8A6] text-white">
-                    <FileCheck2 size={22} />
-                  </div>
-
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#14B8A6] text-white"><FileCheck2 size={22} /></div>
                   <div>
-
-                    <p className="text-[8px] font-black uppercase tracking-[0.2em] text-[#0F766E]">
-                      Certificate
-                    </p>
-
-                    <h2 className="mt-1 text-xl font-black text-[#172033]">
-                      Your Internship is Complete
-                    </h2>
-
-                    <p className="mt-2 text-[10px] leading-5 text-slate-500">
-                      Your certificate is eligible for
-                      processing after the applicable
-                      certificate processing fee.
-                    </p>
-
+                    <p className="text-[9px] font-black uppercase tracking-[0.2em] text-[#0F766E]">Certificate</p>
+                    <h2 className="mt-1 text-xl font-black text-[#172033]">Your Internship is Complete</h2>
+                    <p className="mt-2 text-xs leading-5 text-slate-600">Your certificate is eligible for processing after the applicable certificate processing fee.</p>
+                    {application.certificateId && <p className="mt-2 text-xs font-bold text-[#0F766E]">Certificate ID: {application.certificateId}</p>}
                   </div>
-
                 </div>
-
-                {application.certificatePaymentStatus ===
-                  "PENDING" && (
-                  <Link
-                    href={`/internship/certificate/payment?applicationId=${application.applicationId}`}
-                    className="
-                      inline-flex
-                      h-11
-                      shrink-0
-                      items-center
-                      justify-center
-                      gap-2
-                      rounded-xl
-                      bg-[#7C3AED]
-                      px-6
-                      text-xs
-                      font-black
-                      text-white
-                      shadow-lg
-                      shadow-purple-500/20
-                      transition
-                      hover:-translate-y-0.5
-                    "
-                  >
-                    Process Certificate
-                    <ArrowRight size={14} />
+                {application.certificatePaymentStatus === "PENDING" && (
+                  <Link href={`/internship/certificate/payment?applicationId=${encodeURIComponent(application.applicationId)}`} className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#7C3AED] px-6 text-xs font-black text-white shadow-lg transition hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] focus-visible:ring-offset-2">
+                    Process Certificate <ArrowRight size={14} />
                   </Link>
                 )}
-
               </div>
-
             </div>
           )}
-
-          {/* ID CARD */}
 
           {application.internId && (
-            <div className="mt-7 rounded-[2rem] border border-slate-200 bg-white p-7">
-
+            <div className="mt-6 rounded-3xl border border-slate-200 bg-white p-6">
               <div className="flex items-center gap-3">
-
-                <ShieldCheck
-                  size={20}
-                  className="text-[#7C3AED]"
-                />
-
+                <ShieldCheck size={21} className="text-[#7C3AED]" />
                 <div>
-
-                  <p className="text-[8px] font-black uppercase tracking-[0.2em] text-[#7C3AED]">
-                    Intern ID
-                  </p>
-
-                  <p className="font-mono text-sm font-black text-[#172033]">
-                    {application.internId}
-                  </p>
-
+                  <p className="text-[9px] font-black uppercase tracking-[0.2em] text-[#7C3AED]">Intern ID</p>
+                  <p className="font-mono text-sm font-black text-[#172033]">{application.internId}</p>
                 </div>
-
               </div>
-
             </div>
           )}
-
         </section>
       )}
-
-      {/* EMPTY STATE */}
 
       {!application && !loading && !error && (
-        <section className="mx-auto max-w-4xl px-6 py-20 text-center">
-
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-white text-[#7C3AED] shadow-sm">
-            <HeartHandshake size={28} />
-          </div>
-
-          <h2 className="mt-6 text-2xl font-black text-[#172033]">
-            Your Journey Starts Here
-          </h2>
-
-          <p className="mx-auto mt-3 max-w-lg text-xs leading-6 text-slate-500">
-            Enter your Application ID above to track your
-            application, approval, internship progress and
-            certificate status.
-          </p>
-
-          <Link
-            href="/internship/apply"
-            className="mt-7 inline-flex items-center gap-2 rounded-xl bg-[#7C3AED] px-6 py-3 text-xs font-black text-white"
-          >
-            Apply for Internship
-            <ArrowRight size={14} />
+        <section className="mx-auto max-w-4xl px-6 py-16 text-center">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-white text-[#7C3AED] shadow-sm"><HeartHandshake size={28} /></div>
+          <h2 className="mt-6 text-2xl font-black text-[#172033]">Your Journey Starts Here</h2>
+          <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-slate-500">Enter your Application ID above to track your application, approval, internship progress and certificate status.</p>
+          <Link href="/internship/apply" className="mt-7 inline-flex items-center gap-2 rounded-xl bg-[#7C3AED] px-6 py-3 text-xs font-black text-white transition hover:bg-[#6D28D9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] focus-visible:ring-offset-2">
+            Apply for Internship <ArrowRight size={14} />
           </Link>
-
         </section>
       )}
-
     </main>
-  );
-}
-
-function Info({
-  icon,
-  label,
-  value,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-}) {
-  return (
-    <div className="rounded-xl bg-[#F7F5FF] p-4">
-
-      <div className="flex items-center gap-2 text-[#7C3AED]">
-        {icon}
-
-        <span className="text-[8px] font-black uppercase tracking-wider">
-          {label}
-        </span>
-      </div>
-
-      <p className="mt-2 text-[10px] font-bold text-[#172033]">
-        {value}
-      </p>
-
-    </div>
   );
 }
