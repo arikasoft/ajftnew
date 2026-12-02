@@ -471,6 +471,34 @@ export default function Hero() {
         "
       >
 
+        {/* Small Diwali Decorative Lights */}
+        <div className="pointer-events-none absolute inset-x-0 top-2 z-[45] flex justify-center">
+          <div className="flex items-start justify-center gap-4 border-t border-amber-300/60 px-3 pt-2 sm:gap-7">
+            {[
+              "#FFD700",
+              "#FF6B35",
+              "#22C55E",
+              "#FACC15",
+              "#EF4444",
+              "#FFD700",
+              "#22C55E",
+              "#FF6B35",
+              "#FFD700",
+            ].map((color, index) => (
+              <span
+                key={index}
+                className="h-2 w-2 rounded-full animate-pulse sm:h-2.5 sm:w-2.5"
+                style={{
+                  backgroundColor: color,
+                  boxShadow: `0 0 7px 2px ${color}99`,
+                  animationDelay: `${index * 180}ms`,
+                  animationDuration: "1.5s",
+                }}
+              />
+            ))}
+          </div>
+        </div>
+
         {slides.map((item, index) => {
           const itemColors =
             getColors(
@@ -654,6 +682,93 @@ export default function Hero() {
                     to-transparent
                   "
                 />
+
+                {/* DIWALI LIGHTS AROUND THE IMAGE — all four sides */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-30"
+                >
+                  {/* Top and bottom light strings */}
+                  <div className="absolute inset-x-3 top-2 flex justify-around border-t border-amber-200/60 pt-1 sm:inset-x-6">
+                    {Array.from({ length: 13 }).map((_, lightIndex) => {
+                      const lightColors = ["#FFD166", "#FF6B35", "#FDE047", "#4ADE80", "#FB7185"];
+                      const color = lightColors[lightIndex % lightColors.length];
+                      return (
+                        <span
+                          key={`top-light-${lightIndex}`}
+                          className="h-1.5 w-1.5 rounded-full sm:h-2 sm:w-2"
+                          style={{
+                            backgroundColor: color,
+                            boxShadow: `0 0 7px 2px ${color}`,
+                            animation: `diwaliGlow 1.8s ease-in-out ${lightIndex * 0.13}s infinite alternate`,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  <div className="absolute inset-x-3 bottom-2 flex justify-around border-b border-amber-200/60 pb-1 sm:inset-x-6">
+                    {Array.from({ length: 13 }).map((_, lightIndex) => {
+                      const lightColors = ["#FFD166", "#FF6B35", "#FDE047", "#4ADE80", "#FB7185"];
+                      const color = lightColors[(lightIndex + 2) % lightColors.length];
+                      return (
+                        <span
+                          key={`bottom-light-${lightIndex}`}
+                          className="h-1.5 w-1.5 rounded-full sm:h-2 sm:w-2"
+                          style={{
+                            backgroundColor: color,
+                            boxShadow: `0 0 7px 2px ${color}`,
+                            animation: `diwaliGlow 1.8s ease-in-out ${lightIndex * 0.17}s infinite alternate`,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  {/* Left and right vertical light strings */}
+                  <div className="absolute inset-y-4 left-2 flex flex-col justify-around border-l border-amber-200/60 pl-1 sm:left-3">
+                    {Array.from({ length: 7 }).map((_, lightIndex) => {
+                      const lightColors = ["#FFD166", "#FF6B35", "#FDE047", "#4ADE80", "#FB7185"];
+                      const color = lightColors[(lightIndex + 1) % lightColors.length];
+                      return (
+                        <span
+                          key={`left-light-${lightIndex}`}
+                          className="h-1.5 w-1.5 rounded-full sm:h-2 sm:w-2"
+                          style={{
+                            backgroundColor: color,
+                            boxShadow: `0 0 7px 2px ${color}`,
+                            animation: `diwaliGlow 1.7s ease-in-out ${lightIndex * 0.2}s infinite alternate`,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  <div className="absolute inset-y-4 right-2 flex flex-col justify-around border-r border-amber-200/60 pr-1 sm:right-3">
+                    {Array.from({ length: 7 }).map((_, lightIndex) => {
+                      const lightColors = ["#FFD166", "#FF6B35", "#FDE047", "#4ADE80", "#FB7185"];
+                      const color = lightColors[(lightIndex + 3) % lightColors.length];
+                      return (
+                        <span
+                          key={`right-light-${lightIndex}`}
+                          className="h-1.5 w-1.5 rounded-full sm:h-2 sm:w-2"
+                          style={{
+                            backgroundColor: color,
+                            boxShadow: `0 0 7px 2px ${color}`,
+                            animation: `diwaliGlow 1.9s ease-in-out ${lightIndex * 0.16}s infinite alternate`,
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <style jsx global>{`
+                  @keyframes diwaliGlow {
+                    from { opacity: 0.55; filter: brightness(0.85); transform: scale(0.85); }
+                    to { opacity: 1; filter: brightness(1.35); transform: scale(1.2); }
+                  }
+                `}</style>
 
               </div>
 

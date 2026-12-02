@@ -1,244 +1,38 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import crypto from "node:crypto";
 import connectDB from "@/lib/mongodb";
 import InternshipApplication from "@/models/InternshipApplication";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  try {
-    console.log(
-      "ADMIN INTERNSHIPS API: GET START"
-    );
-
-    await connectDB();
-
-    console.log(
-      "ADMIN INTERNSHIPS API: DB CONNECTED"
-    );
-
-    const applications =
-      await InternshipApplication.find({})
-        .sort({
-          createdAt: -1,
-        })
-        .limit(100)
-        .lean();
-
-    console.log(
-      "ADMIN INTERNSHIPS API: FOUND",
-      applications.length
-    );
-
-    return NextResponse.json(
-      {
-        success: true,
-        applications,
-      },
-      {
-        status: 200,
-      }
-    );
-  } catch (error) {
-    console.error(
-      "ADMIN INTERNSHIPS GET ERROR:",
-      error
-    );
-
-    return NextResponse.json(
-      {
-        success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Unable to load internship applications.",
-      },
-      {
-        status: 500,
-      }
-    );
-  }
+function authorized(req: NextRequest): boolean {
+  const expected = process.env.AJFT_INTERNSHIP_API_SECRET || "";
+  const supplied = req.headers.get("x-ajft-api-secret") || "";
+  if (!expected || !supplied) return false;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(supplied);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-export async function PATCH(
-  request: Request
-) {
+export async function GET(req: NextRequest) {
+  if (!authorized(req)) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
   try {
     await connectDB();
-
-    const body =
-      await request.json();
-
-    const applicationId =
-      String(
-        body.applicationId || ""
-      )
-        .trim()
-        .toUpperCase();
-
-    const status =
-      String(
-        body.status || ""
-      )
-        .trim()
-        .toUpperCase();
-
-    if (!applicationId) {
-      return NextResponse.json(
-        {
-          success: false,
-          message:
-            "Application ID is required.",
-        },
-        {
-          status: 400,
-        }
-      );
-    }
-
-    if (!status) {
-      return NextResponse.json(
-        {
-          success: false,
-          message:
-            "Application status is required.",
-        },
-        {
-          status: 400,
-        }
-      );
-    }
-
-    const allowedStatuses = [
-      "SUBMITTED",
-      "PHYSICAL_RECEIVED",
-      "VERIFIED",
-      "APPROVED",
-      "ACTIVE",
-      "COMPLETED",
-      "CERTIFICATE_ELIGIBLE",
-      "PAYMENT_PENDING",
-      "CERTIFICATE_GENERATED",
-      "REJECTED",
-    ];
-
-    if (
-      !allowedStatuses.includes(status)
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          message:
-            `Invalid status: ${status}`,
-        },
-        {
-          status: 400,
-        }
-      );
-    }
-
-    const application =
-      await InternshipApplication.findOne({
-        applicationId,
-      });
-
-    if (!application) {
-      return NextResponse.json(
-        {
-          success: false,
-          message:
-            "Application not found.",
-        },
-        {
-          status: 404,
-        }
-      );
-    }
-
-    application.status = status;
-
-    if (
-      [
-        "PHYSICAL_RECEIVED",
-        "VERIFIED",
-        "APPROVED",
-        "ACTIVE",
-        "COMPLETED",
-        "CERTIFICATE_ELIGIBLE",
-        "PAYMENT_PENDING",
-        "CERTIFICATE_GENERATED",
-      ].includes(status)
-    ) {
-      application.physicalReceived =
-        true;
-    }
-
-    if (
-      [
-        "CERTIFICATE_ELIGIBLE",
-        "PAYMENT_PENDING",
-        "CERTIFICATE_GENERATED",
-      ].includes(status)
-    ) {
-      application.certificateEligible =
-        true;
-    }
-
-    if (
-      status === "PAYMENT_PENDING"
-    ) {
-      application.certificatePaymentStatus =
-        "PENDING";
-    }
-
-    if (
-      status ===
-      "CERTIFICATE_GENERATED"
-    ) {
-      application.certificatePaymentStatus =
-        "PAID";
-    }
-
-    await application.save();
-
-    return NextResponse.json(
-      {
-        success: true,
-        message:
-          "Application status updated successfully.",
-        application: {
-          applicationId:
-            application.applicationId,
-          status:
-            application.status,
-          physicalReceived:
-            application.physicalReceived,
-          certificateEligible:
-            application.certificateEligible,
-          certificatePaymentStatus:
-            application.certificatePaymentStatus,
-        },
-      },
-      {
-        status: 200,
-      }
-    );
+    const params = req.nextUrl.searchParams;
+    const status = (params.get("status") || "").toLowerCase();
+    const page = Math.max(1, Number(params.get("page") || 1));
+    const limit = Math.min(100, Math.max(1, Number(params.get("limit") || 25)));
+    const filter: Record<string, unknown> = {};
+    if (["pending", "approved", "rejected"].includes(status)) filter.status = status;
+    const Model = InternshipApplication as any;
+    const [data, total] = await Promise.all([
+      Model.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+      Model.countDocuments(filter),
+    ]);
+    return NextResponse.json({ success: true, data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
   } catch (error) {
-    console.error(
-      "ADMIN INTERNSHIPS PATCH ERROR:",
-      error
-    );
-
-    return NextResponse.json(
-      {
-        success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Unable to update application.",
-      },
-      {
-        status: 500,
-      }
-    );
+    console.error("AJFT internship list API error", error);
+    return NextResponse.json({ success: false, message: "Unable to load applications" }, { status: 500 });
   }
 }
