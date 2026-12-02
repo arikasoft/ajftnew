@@ -5,6 +5,7 @@ import connectDB from "@/lib/mongodb";
 import InternshipApplication from "@/models/InternshipApplication";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 function authorized(req: NextRequest): boolean {
   const expected = process.env.AJFT_INTERNSHIP_API_SECRET || "";
@@ -12,36 +13,59 @@ function authorized(req: NextRequest): boolean {
 
   if (!expected || !supplied) return false;
 
-  const a = Buffer.from(expected);
-  const b = Buffer.from(supplied);
+  const expectedBuffer = Buffer.from(expected);
+  const suppliedBuffer = Buffer.from(supplied);
 
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  return (
+    expectedBuffer.length === suppliedBuffer.length &&
+    crypto.timingSafeEqual(expectedBuffer, suppliedBuffer)
+  );
+}
+
+function response(
+  success: boolean,
+  message: string,
+  statusCode: number,
+  data?: unknown
+) {
+  return NextResponse.json(
+    {
+      success,
+      message,
+      ...(data !== undefined ? { data } : {}),
+    },
+    { status: statusCode }
+  );
 }
 
 export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ applicationId: string }> }
 ) {
+  // 1. Authentication
   if (!authorized(req)) {
-    return NextResponse.json(
-      { success: false, message: "Unauthorized" },
-      { status: 401 }
-    );
+    return response(false, "Unauthorized", 401);
   }
 
   try {
+    // 2. Get Application ID
     const { applicationId } = await context.params;
+    const cleanApplicationId = applicationId?.trim();
 
-    if (!applicationId?.trim()) {
-      return NextResponse.json(
-        { success: false, message: "Application ID is required" },
-        { status: 400 }
-      );
+    if (!cleanApplicationId) {
+      return response(false, "Application ID is required", 400);
     }
 
-    const body = await req.json();
+    // 3. Read request body
+    let body: Record<string, unknown>;
 
-    // Always store uppercase status in MongoDB
+    try {
+      body = await req.json();
+    } catch {
+      return response(false, "Invalid JSON request body", 400);
+    }
+
+    // 4. Normalize status
     const status = String(body.status || "")
       .trim()
       .toUpperCase();
@@ -51,72 +75,77 @@ export async function PATCH(
     ).trim();
 
     if (!["APPROVED", "REJECTED"].includes(status)) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Status must be APPROVED or REJECTED"
-        },
-        { status: 400 }
+      return response(
+        false,
+        "Status must be APPROVED or REJECTED",
+        400
       );
     }
 
     if (status === "REJECTED" && !rejectionReason) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Rejection reason is required"
-        },
-        { status: 400 }
+      return response(
+        false,
+        "Rejection reason is required",
+        400
       );
     }
 
+    // 5. Connect MongoDB
     await connectDB();
 
     const now = new Date();
 
-    const update = {
+    // 6. Prepare MongoDB update
+    const update: Record<string, unknown> = {
       status,
       reviewedAt: now,
       rejectionReason:
         status === "REJECTED" ? rejectionReason : "",
-      approvedAt: status === "APPROVED" ? now : null
     };
 
+    if (status === "APPROVED") {
+      update.approvedAt = now;
+    } else {
+      update.approvedAt = null;
+    }
+
+    // 7. Update application using unique Application ID
     const application =
       await InternshipApplication.findOneAndUpdate(
-        { applicationId: applicationId.trim() },
+        { applicationId: cleanApplicationId },
         { $set: update },
         {
           new: true,
-          runValidators: true
+          runValidators: true,
         }
       ).lean();
 
     if (!application) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Application not found"
-        },
-        { status: 404 }
+      return response(
+        false,
+        "Application not found",
+        404
       );
     }
 
-    return NextResponse.json({
-      success: true,
-      message: `Application ${status} successfully`,
-      data: application
-    });
+    // 8. Successful response
+    return response(
+      true,
+      `Application ${status} successfully`,
+      200,
+      application
+    );
 
   } catch (error) {
-    console.error("AJFT internship status API error:", error);
+    console.error(
+      "AJFT Internship Status Update Error:",
+      error
+    );
 
-    return NextResponse.json(
-      {
-        success: false,
-        message: "Unable to update application"
-      },
-      { status: 500 }
+    return response(
+      false,
+      "Unable to update application. Please check server logs.",
+      500
     );
   }
 }
