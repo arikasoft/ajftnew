@@ -3,7 +3,7 @@ import connectDB from "@/lib/mongodb";
 import InternshipApplication from "@/models/InternshipApplication";
 import Razorpay from "razorpay";
 
-const CERTIFICATE_FEE = 2250;
+const CERTIFICATE_FEE = 2950;
 
 export async function GET(
   request: Request

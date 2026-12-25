@@ -1,418 +1,223 @@
+
 "use client";
 
-import {
-  useEffect,
-  useState,
-} from "react";
+import { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
 
-import Link from "next/link";
-
-import {
-  Award,
-  CheckCircle2,
-  Loader2,
-  ShieldAlert,
-  ShieldCheck,
-  XCircle,
-} from "lucide-react";
-
-type VerificationData = {
+type CertificateData = {
   certificateId: string;
   studentId: string;
   fullName: string;
   course: string;
-  certificateEligible: boolean;
-  issuedAt?: string;
+  issuedAt: string | null;
   organization: string;
 };
 
-export default function VerifyCertificatePage({
-  params,
-}: {
-  params: Promise<{
-    certificateId: string;
-  }>;
-}) {
-  const [
-    certificateId,
-    setCertificateId,
-  ] = useState("");
+export default function CertificateVerifyPage() {
+  const params = useParams<{ certificateId: string }>();
+  const certificateId = params.certificateId;
 
-  const [
-    data,
-    setData,
-  ] =
-    useState<VerificationData | null>(
-      null
-    );
-
-  const [
-    loading,
-    setLoading,
-  ] = useState(true);
-
-  const [
-    error,
-    setError,
-  ] = useState("");
+  const [data, setData] = useState<CertificateData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    async function loadParams() {
-      const resolvedParams =
-        await params;
-
-      setCertificateId(
-        resolvedParams.certificateId
-      );
-    }
-
-    loadParams();
-  }, [params]);
-
-  useEffect(() => {
-    if (!certificateId) {
-      return;
-    }
-
-    async function verifyCertificate() {
+    async function verify() {
       try {
         setLoading(true);
         setError("");
 
-        const response =
-          await fetch(
-            `/api/certificate/verify/${encodeURIComponent(
-              certificateId
-            )}`,
-            {
-              cache: "no-store",
-            }
-          );
-
-        const result =
-          await response.json();
-
-        if (!response.ok) {
-          setError(
-            result.message ||
-              "Certificate verification failed."
-          );
-
-          return;
-        }
-
-        if (
-          result.success &&
-          result.valid
-        ) {
-          setData(
-            result.data
-          );
-        } else {
-          setError(
-            result.message ||
-              "Certificate is invalid."
-          );
-        }
-      } catch (error) {
-        console.error(
-          "VERIFY ERROR:",
-          error
+        const response = await fetch(
+          `/api/certificate/verify/${encodeURIComponent(certificateId)}`,
+          { cache: "no-store" }
         );
 
+        const result = await response.json();
+
+        if (!response.ok || !result.valid) {
+          throw new Error(result.message || "Certificate verification failed.");
+        }
+
+        setData(result.data);
+      } catch (err) {
         setError(
-          "Unable to verify certificate."
+          err instanceof Error
+            ? err.message
+            : "Unable to verify certificate."
         );
       } finally {
         setLoading(false);
       }
     }
 
-    verifyCertificate();
+    if (certificateId) void verify();
   }, [certificateId]);
 
-  if (loading) {
-    return (
-      <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#061733]">
-
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_rgba(212,175,55,0.2),transparent_35%),radial-gradient(circle_at_bottom_left,_rgba(6,91,156,0.25),transparent_40%)]" />
-
-        <div className="relative text-center">
-
-          <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full border border-[#d4af37]/40 bg-white/10">
-
-            <Loader2 className="h-10 w-10 animate-spin text-[#d4af37]" />
-
-          </div>
-
-          <p className="mt-6 text-xs font-black tracking-[0.25em] text-white/70">
-            VERIFYING CERTIFICATE
-          </p>
-
-        </div>
-
-      </main>
-    );
-  }
-
-  if (error || !data) {
-    return (
-      <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#061733] p-6">
-
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_rgba(220,38,38,0.15),transparent_35%)]" />
-
-        <div className="relative w-full max-w-lg overflow-hidden rounded-[32px] bg-white p-10 text-center shadow-2xl">
-
-          <div className="absolute left-0 top-0 h-2 w-full bg-gradient-to-r from-red-800 via-red-500 to-red-800" />
-
-          <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-red-50 text-red-600">
-
-            <XCircle className="h-12 w-12" />
-
-          </div>
-
-          <p className="mt-7 text-xs font-black tracking-[0.25em] text-red-500">
-            VERIFICATION FAILED
-          </p>
-
-          <h1 className="mt-3 text-3xl font-black text-[#071a38]">
-            Certificate Not Verified
-          </h1>
-
-          <p className="mt-5 text-sm leading-7 text-slate-500">
-            {error ||
-              "The certificate could not be verified."}
-          </p>
-
-          <div className="mt-7 rounded-2xl bg-slate-50 p-4">
-
-            <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-              Certificate ID
-            </p>
-
-            <p className="mt-2 break-all text-sm font-black text-[#071a38]">
-              {certificateId}
-            </p>
-
-          </div>
-
-          <Link
-            href="/"
-            className="mt-7 inline-flex w-full items-center justify-center rounded-xl bg-[#071a38] px-6 py-4 text-sm font-black text-white"
-          >
-            Back to Website
-          </Link>
-
-        </div>
-
-      </main>
-    );
-  }
+  const issueDate = data?.issuedAt
+    ? new Date(data.issuedAt).toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      })
+    : "Not available";
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#edf1f5] p-4 py-8 sm:p-8">
+    <main className="min-h-screen overflow-hidden bg-[#f3f6fa] text-slate-800">
+      <header className="relative overflow-hidden bg-[#142d4e] px-5 pb-24 pt-8 text-white">
+        <div className="absolute -right-20 -top-28 h-80 w-80 rounded-full border-[35px] border-white/5" />
+        <div className="absolute -left-24 bottom-[-170px] h-96 w-96 rounded-full border-[30px] border-[#c5a15a]/15" />
 
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_rgba(212,175,55,0.12),transparent_30%)]" />
-
-      <section className="relative mx-auto max-w-4xl">
-
-        <div className="overflow-hidden rounded-[35px] bg-white shadow-2xl">
-
-          {/* TOP */}
-
-          <div className="relative overflow-hidden bg-gradient-to-r from-[#061733] via-[#082d63] to-[#087b89] px-6 py-10 text-center text-white">
-
-            <div className="absolute inset-0 opacity-10">
-
-              <div className="h-full w-full bg-[radial-gradient(circle,_white_1px,transparent_1px)] [background-size:20px_20px]" />
-
-            </div>
-
-            <div className="relative">
-
-              <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full border-4 border-[#d4af37] bg-white p-3 shadow-xl">
-
-                <img
-                  src="/logo.png"
-                  alt="AJFT Logo"
-                  className="h-full w-full object-contain"
-                />
-
-              </div>
-
-              <p className="mt-6 text-xs font-black tracking-[0.3em] text-[#f4d878]">
-                ANAND JIVAN FOUNDATION TRUST
-              </p>
-
-              <h1 className="mt-4 text-3xl font-black">
-                Certificate Verification
-              </h1>
-
-              <div className="mx-auto mt-5 inline-flex items-center gap-2 rounded-full border border-emerald-300/30 bg-emerald-400/10 px-5 py-2 text-xs font-black text-emerald-200">
-
-                <ShieldCheck className="h-5 w-5" />
-
-                CERTIFICATE VERIFIED
-
-              </div>
-
-            </div>
-
+        <div className="relative mx-auto flex max-w-5xl items-center gap-4">
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white p-2 shadow-lg">
+            <img
+              src="/logo.png"
+              alt="AJFT Logo"
+              className="max-h-full max-w-full object-contain"
+            />
           </div>
-
-          {/* CONTENT */}
-
-          <div className="relative p-6 sm:p-10">
-
-            {/* WATERMARK */}
-
-            <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 opacity-[0.035]">
-
-              <img
-                src="/logo.png"
-                alt=""
-                className="h-[350px] w-[350px] object-contain"
-              />
-
-            </div>
-
-            <div className="relative">
-
-              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-
-                <CheckCircle2 className="h-11 w-11" />
-
-              </div>
-
-              <div className="mt-6 text-center">
-
-                <p className="text-xs font-black tracking-[0.2em] text-emerald-600">
-                  AUTHENTIC DOCUMENT
-                </p>
-
-                <h2 className="mt-3 text-3xl font-black text-[#071a38]">
-
-                  Certificate Successfully Verified
-
-                </h2>
-
-                <p className="mx-auto mt-4 max-w-xl text-sm leading-7 text-slate-500">
-
-                  This certificate has been verified against
-                  the official digital records of Anand Jivan
-                  Foundation Trust.
-
-                </p>
-
-              </div>
-
-              {/* STUDENT */}
-
-              <div className="mx-auto mt-10 max-w-2xl rounded-[28px] border border-[#d4af37]/40 bg-[#fffdf6] p-6 shadow-sm sm:p-8">
-
-                <div className="flex items-center gap-3 border-b border-[#d4af37]/30 pb-5">
-
-                  <Award className="h-7 w-7 text-[#b8860b]" />
-
-                  <div>
-
-                    <p className="text-[10px] font-black tracking-[0.18em] text-[#b8860b]">
-                      CERTIFICATE HOLDER
-                    </p>
-
-                    <h3 className="mt-1 text-xl font-black text-[#071a38]">
-                      Verified Student Details
-                    </h3>
-
-                  </div>
-
-                </div>
-
-                <div className="mt-7 grid gap-5 sm:grid-cols-2">
-
-                  <Detail
-                    label="Full Name"
-                    value={data.fullName}
-                  />
-
-                  <Detail
-                    label="Student ID"
-                    value={data.studentId}
-                  />
-
-                  <Detail
-                    label="Programme"
-                    value={data.course}
-                    full
-                  />
-
-                  <Detail
-                    label="Certificate ID"
-                    value={data.certificateId}
-                    full
-                  />
-
-                  <Detail
-                    label="Issuing Organization"
-                    value={data.organization}
-                    full
-                  />
-
-                </div>
-
-              </div>
-
-              {/* SECURITY */}
-
-              <div className="mt-8 flex flex-col items-center justify-center gap-3 rounded-2xl bg-slate-50 p-5 text-center sm:flex-row">
-
-                <ShieldCheck className="h-7 w-7 text-[#b8860b]" />
-
-                <p className="text-sm font-semibold text-slate-600">
-
-                  This certificate verification result was
-                  generated directly from the AJFT digital
-                  certificate database.
-
-                </p>
-
-              </div>
-
-            </div>
-
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#e2c47e]">
+              Anand Jivan Foundation Trust
+            </p>
+            <p className="mt-1 text-sm text-slate-300">
+              Official Certificate Verification Portal
+            </p>
           </div>
-
         </div>
 
-      </section>
+        <div className="relative mx-auto mt-12 max-w-5xl">
+          <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#e2c47e]">
+            Digital Verification System
+          </p>
+          <h1 className="mt-3 text-3xl font-black sm:text-5xl">
+            Certificate Verification
+          </h1>
+          <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-300 sm:text-base">
+            Verify the authenticity of a certificate issued by Anand Jivan
+            Foundation Trust using its unique Certificate ID.
+          </p>
+        </div>
 
+        <svg
+          className="absolute bottom-0 left-0 h-16 w-full"
+          viewBox="0 0 1440 120"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M0,65 C240,120 480,0 720,55 C960,110 1200,20 1440,65 L1440,120 L0,120 Z"
+            fill="#f3f6fa"
+          />
+        </svg>
+      </header>
+
+      <section className="relative mx-auto -mt-5 max-w-5xl px-4 pb-16 sm:px-6">
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_25px_70px_rgba(15,23,42,0.10)] sm:p-10">
+          {loading ? (
+            <div className="py-16 text-center">
+              <div className="mx-auto h-12 w-12 animate-spin rounded-full border-4 border-slate-200 border-t-[#142d4e]" />
+              <p className="mt-5 font-semibold text-slate-700">
+                Verifying certificate...
+              </p>
+              <p className="mt-2 text-sm text-slate-500">
+                Please wait while we check the official records.
+              </p>
+            </div>
+          ) : error ? (
+            <div className="py-10 text-center">
+              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-red-50 text-4xl text-red-600">
+                ×
+              </div>
+              <h2 className="mt-5 text-2xl font-black text-red-700">
+                Certificate Not Verified
+              </h2>
+              <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-slate-600">
+                {error}
+              </p>
+              <p className="mt-5 text-xs text-slate-400">
+                Certificate ID: {certificateId}
+              </p>
+            </div>
+          ) : data ? (
+            <>
+              <div className="flex flex-col items-center border-b border-slate-100 pb-8 text-center">
+                <div className="flex h-24 w-24 items-center justify-center rounded-full border-4 border-emerald-100 bg-emerald-50 text-5xl text-emerald-600 shadow-inner">
+                  ✓
+                </div>
+                <span className="mt-5 rounded-full bg-emerald-50 px-5 py-2 text-xs font-extrabold uppercase tracking-[0.15em] text-emerald-700">
+                  Successfully Verified
+                </span>
+                <h2 className="mt-4 text-2xl font-black text-[#142d4e] sm:text-3xl">
+                  Authentic Certificate
+                </h2>
+                <p className="mt-2 text-sm text-slate-500">
+                  This certificate record was found in AJFT verification records.
+                </p>
+              </div>
+
+              <div className="mt-8">
+                <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#b18a3b]">
+                      Verified Record
+                    </p>
+                    <h3 className="mt-1 text-xl font-extrabold text-[#142d4e]">
+                      Certificate Details
+                    </h3>
+                  </div>
+                  <span className="w-fit rounded-lg bg-slate-100 px-4 py-2 text-xs font-bold text-slate-600">
+                    DIGITAL RECORD
+                  </span>
+                </div>
+
+                <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                  <Detail label="Certificate ID" value={data.certificateId} />
+                  <Detail label="Student ID" value={data.studentId} />
+                  <Detail label="Student Name" value={data.fullName} />
+                  <Detail label="Course / Programme" value={data.course} />
+                  <Detail label="Date Recorded" value={issueDate} />
+                  <Detail label="Issuing Organisation" value={data.organization} />
+                </div>
+              </div>
+
+              <div className="mt-8 rounded-2xl border border-emerald-100 bg-emerald-50/70 p-5">
+                <p className="text-sm font-bold text-emerald-900">
+                  Verification Statement
+                </p>
+                <p className="mt-2 text-sm leading-6 text-emerald-800">
+                  The Certificate ID shown above matches an eligible certificate
+                  record maintained by Anand Jivan Foundation Trust. This online
+                  verification confirms the record available in the AJFT system.
+                </p>
+              </div>
+            </>
+          ) : null}
+        </div>
+
+        <footer className="mt-7 text-center">
+          <p className="text-sm font-bold text-[#142d4e]">
+            Anand Jivan Foundation Trust
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Official Digital Certificate Verification Portal
+          </p>
+          <p className="mt-3 text-[11px] text-slate-400">
+            © {new Date().getFullYear()} AJFT. All rights reserved.
+          </p>
+        </footer>
+      </section>
     </main>
   );
 }
 
-function Detail({
-  label,
-  value,
-  full = false,
-}: {
-  label: string;
-  value: string;
-  full?: boolean;
-}) {
+function Detail({ label, value }: { label: string; value?: string | null }) {
   return (
-    <div
-      className={
-        full
-          ? "sm:col-span-2"
-          : ""
-      }
-    >
-      <p className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">
+    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+      <p className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-slate-400">
         {label}
       </p>
-
-      <p className="mt-2 break-words text-sm font-black text-[#071a38]">
-        {value}
+      <p className="mt-2 break-words text-sm font-bold text-slate-800">
+        {value || "—"}
       </p>
     </div>
   );

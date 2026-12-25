@@ -4,10 +4,16 @@ import {
   NextResponse,
 } from "next/server";
 
-const SESSION_COOKIE = "ajft_news_admin";
+import crypto from "node:crypto";
+
+const NEWS_SESSION_COOKIE = "ajft_news_admin";
+const ADMIN_SESSION_COOKIE = "ajft_admin_session";
 
 const DASHBOARD_URL = "/news-admin/dashboard";
 const LOGIN_URL = "/news-admin/login";
+
+const INTERNSHIP_ADMIN_URL = "/admin/internship";
+const ADMIN_LOGIN_URL = "/admin/login";
 
 const CONTENT_SIGNAL = "search=yes, ai-train=no";
 
@@ -77,10 +83,72 @@ Sitemap: ${SITE_URL}/sitemap.xml
 Host: ${SITE_URL}
 `;
 
+function verifyAdminSession(request: NextRequest): boolean {
+  const secret = process.env.ADMIN_SESSION_SECRET;
+
+  if (!secret || secret.length < 32) {
+    return false;
+  }
+
+  const raw = request.cookies.get(
+    ADMIN_SESSION_COOKIE
+  )?.value;
+
+  if (!raw) return false;
+
+  try {
+    const separatorIndex = raw.lastIndexOf(".");
+
+    if (separatorIndex <= 0) return false;
+
+    const payload = raw.slice(0, separatorIndex);
+    const signature = raw.slice(separatorIndex + 1);
+
+    if (!payload || !signature) return false;
+
+    const expected = crypto
+      .createHmac("sha256", secret)
+      .update(payload)
+      .digest("base64url");
+
+    const suppliedBuffer = Buffer.from(signature, "utf8");
+    const expectedBuffer = Buffer.from(expected, "utf8");
+
+    if (
+      suppliedBuffer.length !== expectedBuffer.length ||
+      !crypto.timingSafeEqual(
+        suppliedBuffer,
+        expectedBuffer
+      )
+    ) {
+      return false;
+    }
+
+    const session = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8")
+    );
+
+    return Boolean(
+      session?.id &&
+      session?.email &&
+      session?.sessionId &&
+      Number.isFinite(Number(session?.expiresAt)) &&
+      Number(session.expiresAt) > Date.now()
+    );
+
+  } catch (error) {
+    console.error(
+      "Internship admin session verification failed:",
+      error
+    );
+    return false;
+  }
+}
+
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Robots.txt with Content-Signal
+  // Robots.txt
   if (pathname === "/robots.txt") {
     return new NextResponse(ROBOTS_TXT, {
       status: 200,
@@ -92,12 +160,10 @@ export function proxy(request: NextRequest) {
     });
   }
 
-  // Markdown representation for AI agents
+  // Markdown homepage for AI agents
   if (
     pathname === "/" &&
-    request.headers
-      .get("accept")
-      ?.includes("text/markdown")
+    request.headers.get("accept")?.includes("text/markdown")
   ) {
     return new NextResponse(HOMEPAGE_MARKDOWN, {
       status: 200,
@@ -105,23 +171,26 @@ export function proxy(request: NextRequest) {
         "Content-Type": "text/markdown; charset=utf-8",
         "Content-Signal": CONTENT_SIGNAL,
         "Cache-Control": "public, max-age=3600",
-        "Vary": "Accept",
+        Vary: "Accept",
       },
     });
   }
 
-  const session = request.cookies.get(SESSION_COOKIE)?.value;
-  const isAuthenticated = session === "authenticated";
+  // News Admin authentication
+  const newsSession = request.cookies.get(
+    NEWS_SESSION_COOKIE
+  )?.value;
 
-  // Protected News Admin routes
-  const isProtectedRoute =
+  const isNewsAuthenticated =
+    newsSession === "authenticated";
+
+  const isNewsProtected =
     pathname === "/news-admin/dashboard" ||
     pathname.startsWith("/news-admin/dashboard/") ||
     pathname === "/news-admin/news" ||
     pathname.startsWith("/news-admin/news/");
 
-  // Redirect unauthenticated users
-  if (isProtectedRoute && !isAuthenticated) {
+  if (isNewsProtected && !isNewsAuthenticated) {
     const loginUrl = new URL(LOGIN_URL, request.url);
 
     loginUrl.searchParams.set("redirect", pathname);
@@ -129,16 +198,55 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  // Redirect already logged-in users
-  if (pathname === LOGIN_URL && isAuthenticated) {
+  if (
+    pathname === LOGIN_URL &&
+    isNewsAuthenticated
+  ) {
     return NextResponse.redirect(
       new URL(DASHBOARD_URL, request.url)
     );
   }
 
+  // Internship Admin authentication
+  const isInternshipProtected =
+    pathname === INTERNSHIP_ADMIN_URL ||
+    pathname.startsWith(`${INTERNSHIP_ADMIN_URL}/`);
+
+  const isAdminLogin =
+    pathname === ADMIN_LOGIN_URL;
+
+  const isAdminAuthenticated =
+    verifyAdminSession(request);
+
+  if (
+    isInternshipProtected &&
+    !isAdminAuthenticated
+  ) {
+    const loginUrl = new URL(
+      ADMIN_LOGIN_URL,
+      request.url
+    );
+
+    loginUrl.searchParams.set(
+      "redirect",
+      pathname
+    );
+
+    return NextResponse.redirect(loginUrl);
+  }
+
+  if (
+    isAdminLogin &&
+    isAdminAuthenticated
+  ) {
+    return NextResponse.redirect(
+      new URL(INTERNSHIP_ADMIN_URL, request.url)
+    );
+  }
+
   const response = NextResponse.next();
 
-  // Add AI content signal to public pages only
+  // AI content signal on public pages only
   if (!pathname.startsWith("/news-admin")) {
     response.headers.set(
       "Content-Signal",

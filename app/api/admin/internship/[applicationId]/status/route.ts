@@ -5,6 +5,7 @@ import InternshipApplication from "@/models/InternshipApplication";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+<<<<<<< HEAD
 
 function authorized(req: NextRequest): boolean {
   const expected = process.env.AJFT_INTERNSHIP_API_SECRET || "";
@@ -132,5 +133,55 @@ export async function PATCH(
   } catch (error) {
     console.error("AJFT Internship Progress Update Error:", error);
     return json(false, "Unable to update internship progress. Check server logs.", 500);
+=======
+type Ctx = { params: Promise<{ applicationId: string }> };
+function authorized(req: NextRequest) {
+  const expected = process.env.AJFT_INTERNSHIP_API_SECRET || "";
+  const supplied = req.headers.get("x-ajft-api-secret") || "";
+  if (!expected || !supplied) return false;
+  const a = Buffer.from(expected), b = Buffer.from(supplied);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+export async function PATCH(req: NextRequest, context: Ctx) {
+  if (!authorized(req)) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
+  try {
+    const { applicationId } = await context.params;
+    const id = String(applicationId || "").trim().toUpperCase();
+    if (!id) return NextResponse.json({ success: false, message: "Application ID is required" }, { status: 400 });
+    const body = await req.json();
+    const status = String(body.status || "").trim().toUpperCase();
+    const allowed = ["PENDING", "SUBMITTED", "APPROVED", "REJECTED"];
+    if (!allowed.includes(status)) return NextResponse.json({ success: false, message: "Invalid application status" }, { status: 400 });
+    const reason = String(body.rejectionReason || "").trim();
+    if (status === "REJECTED" && !reason) return NextResponse.json({ success: false, message: "Rejection reason is required" }, { status: 400 });
+    await connectDB();
+    const app = await InternshipApplication.findOne({ applicationId: id });
+    if (!app) return NextResponse.json({ success: false, message: "Application not found" }, { status: 404 });
+    if (["INTERNSHIP_ACTIVE", "COMPLETED", "CERTIFICATE_GENERATED", "CERTIFICATE_DELIVERED"].includes(app.status) && ["PENDING", "SUBMITTED"].includes(status)) {
+      return NextResponse.json({ success: false, message: "Cannot reset an application after internship progress has started" }, { status: 409 });
+    }
+    if (status === "APPROVED") {
+      if (!app.physicalReceived) return NextResponse.json({ success: false, message: "Mark physical application received before approval" }, { status: 409 });
+      app.status = "APPROVED";
+      app.approvedAt = app.approvedAt || new Date();
+      app.reviewedAt = new Date();
+      app.rejectionReason = "";
+      app.internId = app.internId || app.applicationId;
+    } else if (status === "REJECTED") {
+      app.status = "REJECTED";
+      app.reviewedAt = new Date();
+      app.rejectionReason = reason;
+    } else {
+      if (app.physicalReceived || app.approvedAt) return NextResponse.json({ success: false, message: "This application has already progressed; it cannot be changed back to Pending" }, { status: 409 });
+      app.status = "SUBMITTED";
+      app.reviewedAt = undefined;
+      app.rejectionReason = "";
+    }
+    await app.save();
+    return NextResponse.json({ success: true, message: `Application status updated to ${app.status}`, application: app.toObject() });
+  } catch (error) {
+    console.error("AJFT INTERNSHIP STATUS ERROR", error);
+    return NextResponse.json({ success: false, message: "Unable to update application status" }, { status: 500 });
+>>>>>>> dc9d996 (Update AJFT internship and certificate system)
   }
 }

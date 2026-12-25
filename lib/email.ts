@@ -93,6 +93,24 @@ function getFromAddress() {
   );
 }
 
+const AJFT_LOGO_URL =
+  process.env.AJFT_LOGO_URL ||
+  "https://ajftrust.org/logo.png";
+
+function logoHeader(subtitle: string) {
+  const logo = escapeHtml(AJFT_LOGO_URL);
+  const safeSubtitle = escapeHtml(subtitle);
+  return `
+    <div style="background:#12345a;padding:26px 22px;text-align:center;color:#ffffff;">
+      <img src="${logo}" width="86" alt="Anand Jivan Foundation Trust"
+        style="display:block;width:86px;height:auto;max-height:86px;object-fit:contain;margin:0 auto 13px;border:0;" />
+      <div style="font-size:19px;font-weight:700;letter-spacing:.5px;">ANAND JIVAN FOUNDATION TRUST</div>
+      <div style="font-size:12px;color:#e4edf7;margin-top:7px;">${safeSubtitle}</div>
+    </div>
+    <div style="height:4px;background:#c49a42;"></div>
+  `;
+}
+
 function escapeHtml(value: string): string {
   return String(value ?? "").replace(
     /[&<>"']/g,
@@ -198,10 +216,7 @@ info@ajftrust.org
 
     html: `
       <div style="font-family:Arial,sans-serif;max-width:680px;margin:auto;border:1px solid #ddd">
-        <div style="background:#111;color:white;padding:25px;text-align:center">
-          <h2 style="margin:0">ANAND JIVAN FOUNDATION TRUST</h2>
-          <p style="margin:8px 0 0">Donation Confirmation</p>
-        </div>
+        ${logoHeader("DONATION CONFIRMATION")}
 
         <div style="padding:28px">
           <h2 style="color:#16834a">Thank You for Your Donation!</h2>
@@ -271,6 +286,7 @@ info@ajftrust.org
   });
 
   assertSmtpAccepted(info, "Donor confirmation email");
+  assertSmtpAccepted(info, "Donation receipt email");
   console.log("DONOR CONFIRMATION EMAIL ACCEPTED BY SMTP:", {
     messageId: info.messageId,
     response: info.response,
@@ -404,6 +420,7 @@ AJFT Donation System
   });
 
   assertSmtpAccepted(info, "AJFT admin/vendor notification");
+  assertSmtpAccepted(info, "Admin donation email");
   console.log("AJFT ADMIN/VENDOR EMAIL ACCEPTED BY SMTP:", {
     messageId: info.messageId,
     response: info.response,
@@ -424,13 +441,6 @@ export async function sendInternshipApplicationEmail(
   data: InternshipEmailData
 ) {
   validateSMTP();
-
-  console.log(
-    "SMTP:",
-    process.env.SMTP_HOST,
-    process.env.SMTP_PORT,
-    process.env.SMTP_SECURE
-  );
 
   await transporter.verify();
 
@@ -474,10 +484,7 @@ Darbhanga, Bihar, India`,
 
     html: `
       <div style="font-family:Arial,sans-serif;max-width:680px;margin:auto;border:1px solid #ddd">
-        <div style="background:#111;color:white;padding:22px;text-align:center">
-          <h2 style="margin:0">ANAND JIVAN FOUNDATION TRUST</h2>
-          <p style="margin:6px 0 0">Internship Programme</p>
-        </div>
+        ${logoHeader("INTERNSHIP PROGRAMME")}
 
         <div style="padding:28px">
           <h3>Application Received</h3>
@@ -530,8 +537,10 @@ Darbhanga, Bihar, India`,
     ],
   });
 
+  assertSmtpAccepted(info, "Internship application email");
+
   console.log(
-    "INTERNSHIP EMAIL SENT:",
+    "INTERNSHIP EMAIL ACCEPTED BY SMTP:",
     info.messageId
   );
 
@@ -540,5 +549,208 @@ Darbhanga, Bihar, India`,
     info.response
   );
 
+  return info;
+}
+
+// ============================================================
+// AJFT INTERNSHIP LIFECYCLE EMAILS
+// Six post-submission milestones. The initial SUBMITTED email
+// remains handled by sendInternshipApplicationEmail() above.
+// ============================================================
+
+export type InternshipStage =
+  | "PHYSICAL_RECEIVED"
+  | "APPROVED"
+  | "ACTIVE"
+  | "COMPLETED"
+  | "CERTIFICATE_GENERATED"
+  | "CERTIFICATE_DELIVERED";
+
+type InternshipStageEmailData = {
+  name: string;
+  email: string;
+  applicationId: string;
+  internshipArea: string;
+  duration: string;
+  internId?: string;
+  certificateId?: string;
+  paymentReference?: string;
+  deliveryRemarks?: string;
+};
+
+const INTERNSHIP_STAGE_CONTENT: Record<
+  InternshipStage,
+  { subject: string; heading: string; message: string; nextStep: string }
+> = {
+  PHYSICAL_RECEIVED: {
+    subject: "Physical Application Received",
+    heading: "Physical Application Receipt Acknowledgement",
+    message:
+      "This is to formally acknowledge that the printed internship application and documents submitted by you have been received by Anand Jivan Foundation Trust. Receipt of documents does not, by itself, constitute approval of the internship.",
+    nextStep:
+      "Your application will proceed through the applicable scrutiny and verification process. Please retain your Application ID for future correspondence.",
+  },
+  APPROVED: {
+    subject: "Internship Application Approved",
+    heading: "Internship Application Approval Notification",
+    message:
+      "We are pleased to inform you that your internship application has been approved by Anand Jivan Foundation Trust, subject to the programme requirements and instructions communicated by the Trust.",
+    nextStep:
+      "Please preserve this communication for your records. The commencement of the internship will be confirmed through a separate status update or official instruction.",
+  },
+  ACTIVE: {
+    subject: "Internship Programme Commencement",
+    heading: "Internship Commencement Confirmation",
+    message:
+      "This is to inform you that your internship record has been updated to ACTIVE in the AJFT Internship Administration System.",
+    nextStep:
+      "You are required to follow the programme guidelines, assigned responsibilities, attendance requirements and instructions communicated by the Trust.",
+  },
+  COMPLETED: {
+    subject: "Internship Programme Completion",
+    heading: "Internship Completion Confirmation",
+    message:
+      "The AJFT Internship Administration System records your internship programme as COMPLETED. This notification confirms the status update and is not, by itself, a certificate of completion.",
+    nextStep:
+      "Your programme record and applicable certificate requirements will be reviewed before certificate processing.",
+  },
+  CERTIFICATE_GENERATED: {
+    subject: "Internship Certificate Generated",
+    heading: "Certificate Generation Notification",
+    message:
+      "This is to inform you that your internship certificate has been generated and recorded in the AJFT administration system.",
+    nextStep:
+      "Please note the Certificate ID mentioned below and retain this email for your records. Delivery or dispatch will be communicated separately.",
+  },
+  CERTIFICATE_DELIVERED: {
+    subject: "Internship Certificate Delivery Update",
+    heading: "Certificate Dispatch / Delivery Status",
+    message:
+      "The AJFT administration system has been updated to record your certificate as delivered or dispatched, as applicable to the delivery method recorded by the Trust.",
+    nextStep:
+      "Please retain your certificate and this communication for your academic and professional records. If you have not received the certificate, contact the Trust quoting your Application ID and Certificate ID.",
+  },
+};
+
+/**
+ * Sends a formal AJFT-branded email for an internship lifecycle milestone.
+ * The caller must update the application and email tracking record separately.
+ */
+export async function sendInternshipStageEmail(
+  stage: InternshipStage,
+  data: InternshipStageEmailData
+) {
+  validateSMTP();
+
+  if (!data.email || !/^\S+@\S+\.\S+$/.test(data.email)) {
+    throw new Error("A valid student email address is required.");
+  }
+  if (!data.applicationId) {
+    throw new Error("Application ID is required for internship email.");
+  }
+
+  const content = INTERNSHIP_STAGE_CONTENT[stage];
+  if (!content) {
+    throw new Error(`Unsupported internship email stage: ${stage}`);
+  }
+
+  const safeName = escapeHtml(data.name || "Applicant");
+  const safeApplicationId = escapeHtml(data.applicationId);
+  const safeArea = escapeHtml(data.internshipArea || "Not specified");
+  const safeDuration = escapeHtml(data.duration || "Not specified");
+  const safeInternId = escapeHtml(data.internId || "Not assigned");
+  const safeCertificateId = escapeHtml(data.certificateId || "Not generated");
+  const safeRemarks = escapeHtml(data.deliveryRemarks || "As per Trust records");
+  const issueDate = new Date().toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
+  const from = getFromAddress();
+
+  const info = await transporter.sendMail({
+    from: `"Anand Jivan Foundation Trust" <${from}>`,
+    to: data.email,
+    subject: `${content.subject} | ${data.applicationId}`,
+    text: `
+ANAND JIVAN FOUNDATION TRUST
+INTERNSHIP PROGRAMME
+OFFICIAL SYSTEM COMMUNICATION
+
+Date: ${issueDate}
+To: ${data.name}
+Subject: ${content.subject}
+
+Dear ${data.name},
+
+${content.message}
+
+APPLICATION PARTICULARS
+Application ID: ${data.applicationId}
+Intern ID: ${data.internId || "Not assigned"}
+Internship Area: ${data.internshipArea || "Not specified"}
+Duration: ${data.duration || "Not specified"}
+Certificate ID: ${data.certificateId || "Not generated"}
+Payment Reference: ${data.paymentReference || "Not applicable"}
+
+FURTHER INSTRUCTIONS
+${content.nextStep}
+
+Delivery remarks: ${data.deliveryRemarks || "As per Trust records"}
+
+This is an electronically generated communication from the Internship Administration System of Anand Jivan Foundation Trust. Please preserve it for your records.
+
+Regards,
+Internship Administration
+Anand Jivan Foundation Trust
+Darbhanga, Bihar, India
+https://ajftrust.org
+info@ajftrust.org
+
+This is an automated email. Please do not reply directly.
+`,
+    html: `
+<div style="margin:0;background:#f1f4f8;padding:28px 12px;font-family:Arial,Helvetica,sans-serif;color:#263445;">
+  <div style="max-width:700px;margin:0 auto;background:#fff;border:1px solid #d8e0ea;">
+    ${logoHeader("OFFICIAL INTERNSHIP SYSTEM COMMUNICATION")}
+    <div style="padding:30px 28px;">
+      <div style="font-size:12px;color:#64748b;">DATE OF ISSUE: ${escapeHtml(issueDate)}</div>
+      <h2 style="font-size:21px;line-height:1.4;color:#12345a;margin:20px 0;">${escapeHtml(content.heading)}</h2>
+      <p style="font-size:14px;line-height:1.8;">To,<br><strong>${safeName}</strong></p>
+      <p style="font-size:14px;line-height:1.8;">Dear ${safeName},</p>
+      <p style="font-size:14px;line-height:1.9;">${escapeHtml(content.message)}</p>
+      <div style="border:1px solid #d9e2ed;margin:24px 0;">
+        <div style="background:#edf3f9;padding:13px 16px;font-weight:bold;color:#12345a;font-size:14px;">APPLICATION PARTICULARS</div>
+        <table role="presentation" style="width:100%;border-collapse:collapse;font-size:13px;">
+          <tr><td style="width:42%;padding:11px 14px;border-bottom:1px solid #e5eaf0;color:#526174;">Application ID</td><td style="padding:11px 14px;border-bottom:1px solid #e5eaf0;font-weight:bold;">${safeApplicationId}</td></tr>
+          <tr><td style="padding:11px 14px;border-bottom:1px solid #e5eaf0;color:#526174;">Intern ID</td><td style="padding:11px 14px;border-bottom:1px solid #e5eaf0;">${safeInternId}</td></tr>
+          <tr><td style="padding:11px 14px;border-bottom:1px solid #e5eaf0;color:#526174;">Internship Area</td><td style="padding:11px 14px;border-bottom:1px solid #e5eaf0;">${safeArea}</td></tr>
+          <tr><td style="padding:11px 14px;border-bottom:1px solid #e5eaf0;color:#526174;">Duration</td><td style="padding:11px 14px;border-bottom:1px solid #e5eaf0;">${safeDuration}</td></tr>
+          <tr><td style="padding:11px 14px;border-bottom:1px solid #e5eaf0;color:#526174;">Certificate ID</td><td style="padding:11px 14px;border-bottom:1px solid #e5eaf0;">${safeCertificateId}</td></tr>
+          <tr><td style="padding:11px 14px;color:#526174;">Payment Reference</td><td style="padding:11px 14px;">${escapeHtml(data.paymentReference || "Not applicable")}</td></tr>
+        </table>
+      </div>
+      <div style="background:#f7f9fc;border-left:4px solid #c49a42;padding:17px 18px;margin:22px 0;">
+        <strong style="color:#12345a;font-size:14px;">FURTHER INSTRUCTIONS</strong>
+        <p style="font-size:13px;line-height:1.8;margin:9px 0 0;">${escapeHtml(content.nextStep)}</p>
+      </div>
+      <p style="font-size:13px;line-height:1.8;color:#526174;"><strong>Delivery remarks:</strong> ${safeRemarks}</p>
+      <p style="font-size:12px;line-height:1.8;color:#64748b;">This is an electronically generated communication from the Internship Administration System of Anand Jivan Foundation Trust. It records the status entered in the Trust's system and should be retained for reference.</p>
+      <div style="border-top:1px solid #dce3eb;margin-top:26px;padding-top:20px;font-size:13px;line-height:1.8;">
+        Yours faithfully,<br><strong>Internship Administration</strong><br><strong style="color:#12345a;">Anand Jivan Foundation Trust</strong><br>Darbhanga, Bihar, India<br><a href="https://ajftrust.org" style="color:#12345a;">ajftrust.org</a><br><a href="mailto:info@ajftrust.org" style="color:#12345a;">info@ajftrust.org</a>
+      </div>
+    </div>
+    <div style="background:#12345a;padding:15px 20px;text-align:center;color:#dce8f5;font-size:11px;line-height:1.7;">AUTOMATED INSTITUTIONAL COMMUNICATION<br>Please do not reply directly to this email.</div>
+  </div>
+</div>`,
+  });
+
+  assertSmtpAccepted(info, `Internship ${stage} email`);
+  console.log("AJFT INTERNSHIP STAGE EMAIL ACCEPTED BY SMTP:", {
+    stage,
+    messageId: info.messageId,
+    applicationId: data.applicationId,
+  });
   return info;
 }

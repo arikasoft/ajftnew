@@ -1,4 +1,7 @@
-import mongoose, { Schema, Document } from "mongoose";
+import mongoose, {
+  Schema,
+  Document,
+} from "mongoose";
 
 export interface IInternshipApplication extends Document {
   applicationId: string;
@@ -44,13 +47,25 @@ export interface IInternshipApplication extends Document {
   certificateEligible: boolean;
   certificatePaymentStatus: string;
   certificateId?: string;
-  certificateGeneratedAt?: Date;
-  certificateDelivered: boolean;
-  certificateDeliveredAt?: Date;
 
   createdAt: Date;
   updatedAt: Date;
 }
+
+const EmailStepSchema = {
+  sent: {
+    type: Boolean,
+    default: false,
+  },
+  sentAt: {
+    type: Date,
+    default: null,
+  },
+  error: {
+    type: String,
+    default: "",
+  },
+};
 
 const InternshipApplicationSchema = new Schema<IInternshipApplication>(
   {
@@ -61,16 +76,32 @@ const InternshipApplicationSchema = new Schema<IInternshipApplication>(
       index: true,
     },
 
-    student: {
-      name: { type: String, required: true, trim: true },
-      email: { type: String, required: true, trim: true, lowercase: true },
-      phone: { type: String, required: true, trim: true },
-      dob: String,
-      address: String,
-      city: String,
-      state: String,
-      pincode: String,
-    },
+      student: {
+        name: {
+          type: String,
+          required: true,
+          trim: true,
+        },
+
+        email: {
+          type: String,
+          required: true,
+          trim: true,
+          lowercase: true,
+        },
+
+        phone: {
+          type: String,
+          required: true,
+          trim: true,
+        },
+
+        dob: String,
+        address: String,
+        city: String,
+        state: String,
+        pincode: String,
+      },
 
     education: {
       institution: String,
@@ -78,12 +109,20 @@ const InternshipApplicationSchema = new Schema<IInternshipApplication>(
       qualification: String,
     },
 
-    internship: {
-      area: { type: String, required: true },
-      duration: { type: String, required: true },
-      startDate: String,
-      endDate: String,
-    },
+      internship: {
+        area: {
+          type: String,
+          required: true,
+        },
+
+        duration: {
+          type: String,
+          required: true,
+        },
+
+        startDate: String,
+        endDate: String,
+      },
 
     status: {
       type: String,
@@ -91,27 +130,36 @@ const InternshipApplicationSchema = new Schema<IInternshipApplication>(
       index: true,
     },
 
-    physicalReceived: { type: Boolean, default: false },
-    physicalReceivedAt: Date,
+      physicalReceived: {
+        type: Boolean,
+        default: false,
+      },
 
-    reviewedAt: Date,
-    rejectionReason: { type: String, default: "" },
-    approvedAt: Date,
+      physicalReceivedAt: Date,
+
+      approvedAt: Date,
 
     internId: String,
 
-    internshipStartedAt: Date,
-    completedAt: Date,
+      completedAt: Date,
 
-    certificateEligible: { type: Boolean, default: false },
-    certificatePaymentStatus: { type: String, default: "PENDING" },
-    certificateId: String,
-    certificateGeneratedAt: Date,
-    certificateDelivered: { type: Boolean, default: false },
-    certificateDeliveredAt: Date,
-  },
-  { timestamps: true }
-);
+      certificateEligible: {
+        type: Boolean,
+        default: false,
+      },
+
+      certificatePaymentStatus: {
+        type: String,
+        default: "PENDING",
+      },
+
+      certificateId: String,
+    },
+
+    {
+      timestamps: true,
+    }
+  );
 
 export default mongoose.models.InternshipApplication ||
   mongoose.model<IInternshipApplication>(
