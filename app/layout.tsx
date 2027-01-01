@@ -7,6 +7,7 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import AnalyticsTracker from "@/components/analytics/AnalyticsTracker";
 import AJFTWebMCP from "@/components/webmcp/AJFTWebMCP";
+import LoadingScreen from "@/components/LoadingScreen";
 
 const SITE_URL = "https://ajftrust.org";
 
@@ -179,6 +180,7 @@ export default function RootLayout({
             }}
           />
         </noscript>
+        <LoadingScreen />
 
         <Header />
 
